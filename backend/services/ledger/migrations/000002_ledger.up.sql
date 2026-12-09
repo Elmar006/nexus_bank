@@ -590,3 +590,11 @@ CREATE CONSTRAINT TRIGGER ledger_entries_applied_at_commit
     EXECUTE FUNCTION public.ledger_assert_entry_applied();
 
 COMMIT;
+
+GRANT SELECT, INSERT
+    ON public.account_status_audit
+    TO :"runtime_role";
+
+GRANT UPDATE (completed_at)
+    ON public.outbox_events
+    TO :"runtime_role";
