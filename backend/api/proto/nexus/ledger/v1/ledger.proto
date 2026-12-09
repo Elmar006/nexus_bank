@@ -1,0 +1,281 @@
+syntax = "proto3";
+
+package nexus.ledger.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Elmar006/nexus-bank/api/gen/nexus/ledger/v1;ledgerv1";
+
+// ============================================================
+// SERVICE CONTRACT
+// ============================================================
+
+service LedgerService {
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+
+  rpc SetAccountStatus(SetAccountStatusRequest) returns (SetAccountStatusResponse);
+
+  rpc ExecuteTransfer(ExecuteTransferRequest) returns (ExecuteTransferResponse);
+
+  rpc Deposit(DepositRequest) returns (DepositResponse);
+
+  rpc GetOperation(GetOperationRequest) returns (GetOperationResponse);
+
+  rpc CheckAccountAccess(CheckAccountAccessRequest) returns (CheckAccountAccessResponse);
+
+  rpc AckEvent(AckEventRequest) returns (AckEventResponse);
+
+  rpc ReadEventArchive(ReadEventArchiveRequest) returns (ReadEventArchiveResponse);
+}
+
+// ============================================================
+// DOMAIN ENUMS
+// ============================================================
+
+enum AccountKind {
+  ACCOUNT_KIND_UNSPECIFIED = 0;
+  ACCOUNT_KIND_CUSTOMER = 1;
+  ACCOUNT_KIND_ISSUANCE = 2;
+}
+
+enum AccountStatus {
+  ACCOUNT_STATUS_UNSPECIFIED = 0;
+  ACCOUNT_STATUS_ACTIVE = 1;
+  ACCOUNT_STATUS_BLOCKED = 2;
+}
+
+enum TransactionKind {
+  TRANSACTION_KIND_UNSPECIFIED = 0;
+  TRANSACTION_KIND_TRANSFER = 1;
+  TRANSACTION_KIND_DEPOSIT = 2;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_POSTED = 1;
+  OUTCOME_REJECTED = 2;
+  OUTCOME_SUCCEEDED = 3;
+}
+
+// ============================================================
+// DOMAIN MODELS
+// ============================================================
+
+message Money {
+  int64 amount_minor = 1;
+  string currency = 2;
+}
+
+message Account {
+  string id = 1;
+  string owner_id = 2;
+
+  AccountKind kind = 3;
+  AccountStatus status = 4;
+
+  Money balance = 5;
+
+  int64 posting_version = 6;
+  int64 status_version = 7;
+
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message Balance {
+  string account_id = 1;
+  Money amount = 2;
+
+  int64 posting_version = 3;
+
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+// ============================================================
+// DURABLE OPERATION RESULTS
+// ============================================================
+
+message PostingResult {
+  string journal_id = 1;
+  string event_id = 2;
+
+  TransactionKind kind = 3;
+
+  string source_account_id = 4;
+  string target_account_id = 5;
+
+  Money amount = 6;
+
+  google.protobuf.Timestamp recorded_at = 7;
+}
+
+message OperationDecision {
+  string operation_id = 1;
+
+  Outcome outcome = 2;
+
+  // Stable machine-readable business result code.
+  string reason_code = 3;
+
+  google.protobuf.Timestamp decided_at = 4;
+
+  // Exactly one success result.
+  // REJECTED decisions have no result payload.
+  oneof result {
+    Account account = 5;
+    PostingResult posting = 6;
+  }
+}
+
+// ============================================================
+// ACCOUNT OPERATIONS
+// ============================================================
+
+message CreateAccountRequest {
+  string idempotency_key = 1;
+}
+
+message CreateAccountResponse {
+  OperationDecision decision = 1;
+}
+
+message GetAccountRequest {
+  string account_id = 1;
+}
+
+message GetAccountResponse {
+  Account account = 1;
+}
+
+message GetBalanceRequest {
+  string account_id = 1;
+}
+
+message GetBalanceResponse {
+  Balance balance = 1;
+}
+
+message SetAccountStatusRequest {
+  string account_id = 1;
+
+  AccountStatus status = 2;
+
+  // Presence is mandatory.
+  // Zero is a valid initial version.
+  optional int64 expected_status_version = 3;
+
+  string idempotency_key = 4;
+}
+
+message SetAccountStatusResponse {
+  OperationDecision decision = 1;
+}
+
+// ============================================================
+// FINANCIAL OPERATIONS
+// ============================================================
+
+message ExecuteTransferRequest {
+  // Stable identity assigned by Transfer Service.
+  string transfer_id = 1;
+
+  // Actor of the previously accepted durable command.
+  // Trusted only when the authenticated peer is Transfer.
+  string actor_id = 2;
+
+  string source_account_id = 3;
+  string target_account_id = 4;
+
+  Money amount = 5;
+}
+
+message ExecuteTransferResponse {
+  OperationDecision decision = 1;
+}
+
+message DepositRequest {
+  string account_id = 1;
+
+  Money amount = 2;
+
+  string idempotency_key = 3;
+}
+
+message DepositResponse {
+  OperationDecision decision = 1;
+}
+
+// ============================================================
+// OPERATION RECONCILIATION
+// ============================================================
+
+message GetOperationRequest {
+  string operation_id = 1;
+
+  // Accepted exclusively from authenticated Transfer Service.
+  // Must be absent for ordinary Gateway callers.
+  optional string actor_id = 2;
+}
+
+message GetOperationResponse {
+  OperationDecision decision = 1;
+}
+
+// ============================================================
+// ACCESS CONTROL
+// ============================================================
+
+message CheckAccountAccessRequest {
+  string account_id = 1;
+}
+
+message CheckAccountAccessResponse {
+  bool allowed = 1;
+}
+
+// ============================================================
+// DURABLE EVENT ACKNOWLEDGMENT
+// ============================================================
+
+message AckEventRequest {
+  string event_id = 1;
+
+  // Consumer identity is derived from authenticated peer.
+  // No caller-controlled consumer_name field.
+}
+
+message AckEventResponse {}
+
+// ============================================================
+// EVENT ARCHIVE
+// ============================================================
+
+message ArchivedEvent {
+  string event_id = 1;
+  string journal_id = 2;
+
+  string event_type = 3;
+  int32 schema_version = 4;
+
+  // Original immutable JSON event envelope.
+  bytes event_json = 5;
+
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ReadEventArchiveRequest {
+  string after_event_id = 1;
+
+  // Zero selects the default page size.
+  uint32 limit = 2;
+}
+
+message ReadEventArchiveResponse {
+  repeated ArchivedEvent events = 1;
+
+  string next_cursor = 2;
+}
